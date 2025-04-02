@@ -1,0 +1,267 @@
+import logging
+from flask import Blueprint, request, jsonify, send_file
+from sqlalchemy.sql.expression import func
+from app.database import db
+from app.models import DocumentType, Document, Section, SectionContent, SectionLink
+from app.utils.generate_document import generate_docx
+from app.utils.generate_from_existing import generate_document_from_existing
+import os
+from flask import send_from_directory, current_app
+
+logging.basicConfig(level=logging.INFO)
+api = Blueprint('api', __name__)
+
+@api.route('/documents', methods=['POST'])
+def create_document():
+    """Создает документ .docx с необходимым типом и названием"""
+    data = request.json
+    new_doc = Document(name=data['name'], document_type=data['document_type'])
+    db.session.add(new_doc)
+    db.session.commit()
+    return jsonify({"id": new_doc.id, "name": new_doc.name}), 201
+
+@api.route('/documents', methods=['GET'])
+def get_documents():
+    """Возврат всех документов"""
+    documents = Document.query.all()
+    return jsonify([{"id": d.id, "name": d.name, "document_type": d.document_type} for d in documents])
+
+# 1. **Работа с типами документов**
+@api.route('/document_types', methods=['GET'])
+def get_document_types():
+    """Возврат всех типов документов"""
+    types = DocumentType.query.all()
+    return jsonify([{"id": t.id, "name": t.name, "description": t.description} for t in types])
+
+@api.route('/document_types', methods=['POST'])
+def create_document_type():
+    """Создание типа документа"""
+    data = request.json
+    new_type = DocumentType(name=data['name'], description=data.get('description'))
+    db.session.add(new_type)
+    db.session.commit()
+    return jsonify({"id": new_type.id, "name": new_type.name}), 201
+
+@api.route('/sections', methods=['GET'])
+def get_sections():
+    """Возврат всех разделов"""
+    sections = Section.query.all()
+    return jsonify([{"id": s.id, "name": s.name, "parent_id": s.parent_id, "document_type": s.document_type} for s in sections])
+
+@api.route('/sections', methods=['GET'])
+def get_sections_by_document_id():
+    """Возврат разделов и содержания документа"""
+    sections = Section.query.all()
+    return jsonify([{"id": s.id, "name": s.name, "parent_id": s.parent_id, "document_type": s.document_type} for s in sections])
+
+@api.route("/document/<int:document_id>/sections_with_content", methods=["GET"])
+def get_document_sections_with_content(document_id):
+    try:
+        # Получаем все записи из SectionContent для данного документа
+        section_contents = SectionContent.query.filter_by(document=document_id).all()
+
+        # Сортируем разделы по section_number с учетом иерархии
+        section_ids = [section_content.section for section_content in section_contents]
+        sections = (
+            Section.query
+            .filter(Section.id.in_(section_ids))
+            .order_by(func.string_to_array(Section.section_number, '.').cast(db.ARRAY(db.Integer)))
+            .all()
+        )
+
+        # Создаем список для хранения разделов с контентом
+        sections_with_content = []
+
+        for section in sections:
+            # Находим соответствующий content для этого раздела
+            section_content = next(
+                (sc for sc in section_contents if sc.section == section.id), None
+            )
+
+            # Проверяем, есть ли у раздела подразделы
+            has_subsections = Section.query.filter(Section.section_number.like(f"{section.section_number}.%")).count() > 0
+
+            if section_content:
+                section_data = {
+                    "section_id": section.id,
+                    "section_name": section.name,
+                    "section_number": section.section_number,
+                    "content": section_content.content,
+                    "has_subsections": has_subsections
+                }
+                sections_with_content.append(section_data)
+
+        # Возвращаем результат
+        return jsonify(sections_with_content)
+    
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+
+# ****************В РАБОТЕ********************
+@api.route('/sections/<int:document_id>', methods=['POST'])
+def create_section(document_id):
+    """Создание разделов документа"""
+    data = request.json
+    try:
+        # Проверяем, существует ли документ с таким ID
+        doc = Document.query.get(document_id)
+        if not doc:
+            return jsonify({"error": "Документ не найден"}), 404
+
+        # Генерируем docx файл
+        file_path = generate_docx(document_id)
+
+        # Возвращаем файл пользователю
+        new_section = Section(name=data['name'], parent_id=data.get('parent_id'), document_type=data['document_type'])
+        return jsonify({"id": new_section.id, "name": new_section.name}), 201
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500       
+# ****************В РАБОТЕ********************
+
+@api.route('/section_content/<int:section_id>', methods=['PUT'])
+def update_section_content(section_id):
+    data = request.json
+    new_content = data.get("content")
+    
+    if not new_content:
+        return jsonify({"error": "Content не может быть пустым"}), 400
+
+    # Логируем полученные данные
+    print(f"Received content for section {section_id}: {new_content}")
+
+    try:
+        # Ищем соответствующий раздел в базе данных
+        section_content = SectionContent.query.filter_by(section=section_id).first()
+        
+        if not section_content:
+            return jsonify({"error": "Раздел не найден"}), 404
+        
+        # Обновляем контент раздела
+        section_content.content = new_content
+        
+        # Логируем перед сохранением в базу данных
+        print(f"Updating content for section {section_id} to: {section_content.content}")
+        
+        db.session.commit()  # Сохраняем изменения в базе данных
+        
+        # Проверка успешного сохранения
+        if section_content.content != new_content:
+            return jsonify({"error": "Не удалось обновить контент"}), 500
+        
+        return jsonify({"message": "Контент успешно обновлен"}), 200
+    except Exception as e:
+        # Логируем ошибку
+        print(f"Error updating content for section {section_id}: {str(e)}")
+        return jsonify({"error": str(e)}), 500
+
+
+
+@api.route('/sections/content', methods=['POST'])
+def create_section_content():
+    """Наполнение раздела содержанием"""
+    data = request.json
+    new_content = SectionContent(document=data['document'], section=data['section'], content=data['content'])
+    db.session.add(new_content)
+    db.session.commit()
+    return jsonify({"id": new_content.id, "document": new_content.document, "section": new_content.section}), 201
+
+# 4. **Работа с связями между разделами**
+@api.route('/section_links', methods=['GET'])
+def get_section_links():
+    links = SectionLink.query.all()
+    return jsonify([{"id": l.id, "section_id_1": l.section_id_1, "section_id_2": l.section_id_2} for l in links])
+
+@api.route('/section_links', methods=['POST'])
+def create_section_link():
+    data = request.json
+    new_link = SectionLink(section_id_1=data['section_id_1'], section_id_2=data['section_id_2'])
+    db.session.add(new_link)
+    db.session.commit()
+    return jsonify({"id": new_link.id, "section_id_1": new_link.section_id_1, "section_id_2": new_link.section_id_2}), 201
+
+# Генерация документа
+@api.route('/generate/<int:document_id>', methods=['GET'])
+def generate_document(document_id):
+    """Генерирует документ и возвращает файл .docx"""
+    try:
+        # Проверяем, существует ли документ с таким ID
+        doc = Document.query.get(document_id)
+        if not doc:
+            return jsonify({"error": "Документ не найден"}), 404
+
+        # Генерируем docx файл
+        file_path = generate_docx(document_id)
+
+        # Возвращаем файл пользователю
+        return send_file(file_path, as_attachment=True)
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    
+# Генерация документа generate_document_from_existing
+
+@api.route('/generate_from_existing', methods=['POST'])
+def generate_from_existing():
+    """Создает новый документ на основе существующего, включая разделы и их контент."""
+    
+    # Проверяем Content-Type
+    if not request.is_json:
+        return jsonify({"error": "Content-Type должен быть application/json"}), 415
+    
+    data = request.get_json()
+    
+    if not data:
+        return jsonify({"error": "Ошибка парсинга JSON, проверьте формат запроса"}), 400
+    
+    source_document_id = data.get("source_document_id")
+    new_document_name = data.get("new_document_name")
+    new_document_type_id = data.get("new_document_type")  # ID типа документа
+    
+    # Проверка входных данных
+    if not source_document_id or not new_document_name or not new_document_type_id:
+        return jsonify({"error": "Необходимо указать source_document_id, new_document_name и new_document_type"}), 400
+
+    try:
+        source_document_id = int(source_document_id)  # Приводим ID к числу
+        new_document_type_id = int(new_document_type_id)  # Приводим тип документа к числу
+    except ValueError:
+        return jsonify({"error": "source_document_id и new_document_type должны быть числами"}), 400
+
+    logging.info(f"Создание документа: источник {source_document_id}, имя {new_document_name}, тип {new_document_type_id}")
+
+    try:
+        # Получаем тип документа по ID
+        document_type = DocumentType.query.get(new_document_type_id)
+        if not document_type:
+            return jsonify({"error": f"Тип документа с ID {new_document_type_id} не найден"}), 404
+
+        # Используем функцию для создания нового документа
+        new_document_id = generate_document_from_existing(
+            source_document_id=source_document_id, 
+            new_document_name=new_document_name, 
+            new_document_type=new_document_type_id
+        )
+
+        return jsonify({"message": "Документ успешно создан", "new_document_id": new_document_id})
+
+    except Exception as e:
+        logging.error(f"Ошибка при создании документа: {str(e)}")
+        return jsonify({"error": f"Произошла ошибка при создании документа: {str(e)}"}), 500
+
+    
+# # Для того чтобы Flask обслуживал статические файлы React
+# @api.route('/')
+# def serve():
+#     return send_from_directory(os.path.join(current_app.root_path, 'frontend/build'), 'index.html')
+
+@api.route('/')
+def index():
+    return jsonify({"message": "API работает!"})
+
+# Для статических файлов, таких как JS и CSS
+@api.route('/static/<path:path>')
+def serve_static(path):
+    return send_from_directory(os.path.join(current_app.root_path, 'frontend/build/static'), path)
