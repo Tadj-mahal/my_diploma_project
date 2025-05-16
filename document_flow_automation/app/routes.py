@@ -13,12 +13,57 @@ api = Blueprint('api', __name__)
 
 @api.route('/documents', methods=['POST'])
 def create_document():
-    """Создает документ .docx с необходимым типом и названием"""
+    """Создает документ .docx с необходимым типом и названием, включая пустые разделы"""
     data = request.json
     new_doc = Document(name=data['name'], document_type=data['document_type'])
     db.session.add(new_doc)
     db.session.commit()
+
+    # Находим разделы для данного типа документа
+    sections = Section.query.filter_by(document_type=data['document_type']).all()
+
+    for section in sections:
+        section_content = SectionContent(document=new_doc.id, section=section.id, content=" ")
+        db.session.add(section_content)
+
+    db.session.commit()
+
     return jsonify({"id": new_doc.id, "name": new_doc.name}), 201
+
+@api.route('/documents/<int:document_id>/relations', methods=['GET'])
+def get_document_relations(document_id):
+    """Возвращает родительский документ и список документов, созданных на его основе"""
+
+    # Получаем сам документ
+    doc = Document.query.get(document_id)
+    if not doc:
+        return jsonify({"error": "Документ не найден"}), 404
+
+    # Получаем родительский документ (если есть)
+    parent = None
+    if doc.parent_document_id:
+        parent_doc = Document.query.get(doc.parent_document_id)
+        if parent_doc:
+            parent = {
+                "id": parent_doc.id,
+                "name": parent_doc.name,
+                "document_type": parent_doc.document_type
+            }
+
+    # Получаем дочерние документы (созданные на его основе)
+    children = Document.query.filter_by(parent_document_id=document_id).all()
+    children_list = [
+        {"id": child.id, "name": child.name, "document_type": child.document_type}
+        for child in children
+    ]
+
+    return jsonify({
+        "document_id": doc.id,
+        "document_name": doc.name,
+        "parent": parent,
+        "children": children_list
+    })
+
 
 @api.route('/documents', methods=['GET'])
 def get_documents():
