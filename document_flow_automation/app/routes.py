@@ -102,45 +102,52 @@ def get_sections_by_document_id():
 @api.route("/document/<int:document_id>/sections_with_content", methods=["GET"])
 def get_document_sections_with_content(document_id):
     try:
-        # Получаем все записи из SectionContent для данного документа
         section_contents = SectionContent.query.filter_by(document=document_id).all()
+        section_ids = [sc.section for sc in section_contents]
 
-        # Сортируем разделы по section_number с учетом иерархии
-        section_ids = [section_content.section for section_content in section_contents]
+        # Получаем тип документа
+        doc = Document.query.get(document_id)
+        if not doc:
+            return jsonify({"error": "Документ не найден"}), 404
+
+        # Получаем только разделы этого типа
         sections = (
             Section.query
-            .filter(Section.id.in_(section_ids))
+            .filter(Section.id.in_(section_ids), Section.document_type == doc.document_type)
             .order_by(func.string_to_array(Section.section_number, '.').cast(db.ARRAY(db.Integer)))
             .all()
         )
 
-        # Создаем список для хранения разделов с контентом
-        sections_with_content = []
+        # Получаем номера всех разделов этого типа документа
+        all_section_numbers = [
+            s.section_number for s in Section.query.filter_by(document_type=doc.document_type).all()
+        ]
 
-        for section in sections:
-            # Находим соответствующий content для этого раздела
-            section_content = next(
-                (sc for sc in section_contents if sc.section == section.id), None
+        def is_parent(section_number):
+            prefix = section_number + '.'
+            return any(
+                s != section_number and s.startswith(prefix)
+                for s in all_section_numbers
             )
 
-            # Проверяем, есть ли у раздела подразделы
-            has_subsections = Section.query.filter(Section.section_number.like(f"{section.section_number}.%")).count() > 0
+        sections_with_content = []
+        for section in sections:
+            section_content = next((sc for sc in section_contents if sc.section == section.id), None)
 
             if section_content:
-                section_data = {
+                sections_with_content.append({
                     "section_id": section.id,
                     "section_name": section.name,
                     "section_number": section.section_number,
                     "content": section_content.content,
-                    "has_subsections": has_subsections
-                }
-                sections_with_content.append(section_data)
+                    "has_subsections": is_parent(section.section_number)
+                })
 
-        # Возвращаем результат
         return jsonify(sections_with_content)
-    
+
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
 
 
 
@@ -295,7 +302,7 @@ def generate_from_existing():
     except Exception as e:
         logging.error(f"Ошибка при создании документа: {str(e)}")
         return jsonify({"error": f"Произошла ошибка при создании документа: {str(e)}"}), 500
-
+    
     
 # # Для того чтобы Flask обслуживал статические файлы React
 # @api.route('/')

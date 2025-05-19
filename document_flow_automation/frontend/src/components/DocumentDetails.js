@@ -1,21 +1,21 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "../api";
+import "./DocumentDetails.css"; // Подключаем стили
 
 const DocumentDetails = () => {
-  const { id } = useParams(); // Получаем id документа из URL
+  const { id } = useParams();
   const [sections, setSections] = useState([]);
-  const [newDocumentName, setNewDocumentName] = useState(""); // Для имени нового документа
-  const [documentTypes, setDocumentTypes] = useState([]); // Для типов документов
-  const [selectedDocumentType, setSelectedDocumentType] = useState(""); // Для выбранного типа документа
-  const navigate = useNavigate(); // Для навигации после создания нового документа
+  const [newDocumentName, setNewDocumentName] = useState("");
+  const [documentTypes, setDocumentTypes] = useState([]);
+  const [selectedDocumentType, setSelectedDocumentType] = useState("");
+  const navigate = useNavigate();
 
   useEffect(() => {
-    api.get(`/document/${id}/sections_with_content`) // Запрашиваем разделы документа
+    api.get(`/document/${id}/sections_with_content`)
       .then((response) => setSections(response.data))
       .catch((error) => console.error("Ошибка загрузки разделов", error));
 
-    // Загружаем типы документов
     api.get("/document_types")
       .then((response) => setDocumentTypes(response.data))
       .catch((error) => console.error("Ошибка загрузки типов документов", error));
@@ -27,22 +27,18 @@ const DocumentDetails = () => {
       return;
     }
 
-    // Отправляем запрос для создания нового документа на основе текущего
     api.post("/generate_from_existing", {
       source_document_id: id,
       new_document_name: newDocumentName,
       new_document_type: selectedDocumentType
     })
       .then((response) => {
-        console.log("Документ успешно создан", response.data);
-        // Перенаправляем на страницу нового документа
         navigate(`/document/${response.data.new_document_id}`);
       })
       .catch((error) => console.error("Ошибка при создании документа", error));
   };
 
   const handleContentChange = (sectionId, content) => {
-    // Обработчик изменений контента
     const updatedSections = sections.map((section) =>
       section.section_id === sectionId ? { ...section, content } : section
     );
@@ -50,17 +46,14 @@ const DocumentDetails = () => {
   };
 
   const saveContentChanges = (sectionId, content) => {
-    // Отправляем изменения в БД
     api.put(`/section_content/${sectionId}`, { content })
-      .then((response) => console.log("Контент успешно обновлен", response.data))
+      .then(() => console.log("Контент успешно обновлен"))
       .catch((error) => console.error("Ошибка при обновлении контента", error));
   };
 
   const handleDownload = () => {
-    // Отправляем запрос для генерации документа и его скачивания
     api.get(`/generate/${id}`, { responseType: 'blob' })
       .then((response) => {
-        // Создание ссылки для скачивания файла
         const url = window.URL.createObjectURL(new Blob([response.data]));
         const link = document.createElement('a');
         link.href = url;
@@ -73,10 +66,10 @@ const DocumentDetails = () => {
   };
 
   return (
-    <div>
+    <div className="details-container">
       <h1>Разделы документа</h1>
 
-      <div>
+      <div className="create-section">
         <h3>Создать новый документ на основе текущего:</h3>
         <input
           type="text"
@@ -84,8 +77,6 @@ const DocumentDetails = () => {
           value={newDocumentName}
           onChange={(e) => setNewDocumentName(e.target.value)}
         />
-
-        {/* Выпадающий список для выбора типа документа */}
         <select
           value={selectedDocumentType}
           onChange={(e) => setSelectedDocumentType(e.target.value)}
@@ -97,36 +88,33 @@ const DocumentDetails = () => {
             </option>
           ))}
         </select>
-
-        <button onClick={createDocumentFromExisting}>Создать новый документ</button>
+        <button onClick={createDocumentFromExisting}>Создать документ</button>
       </div>
 
-      <ul>
+      <ul className="section-list">
         {sections.map((section) => (
-          <li key={section.section_id}>
-            <div>
+          <li key={section.section_id} className="section-item">
+            <div className="section-header">
               <strong>{section.section_name} ({section.section_number})</strong>
             </div>
-            <div>
-              {/* Если у раздела нет подразделов, отображаем поле для редактирования */}
-              {!section.has_subsections && (
-                <div>
-                  <textarea
-                    value={section.content}
-                    onChange={(e) => handleContentChange(section.section_id, e.target.value)}
-                  />
-                  <button onClick={() => saveContentChanges(section.section_id, section.content)}>
-                    Сохранить изменения
-                  </button>
-                </div>
-              )}
-            </div>
+            {!section.has_subsections && (
+              <div className="editor-block">
+                <textarea
+                  value={section.content}
+                  onChange={(e) => handleContentChange(section.section_id, e.target.value)}
+                />
+                <button onClick={() => saveContentChanges(section.section_id, section.content)}>
+                  Сохранить изменения
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
 
-      {/* Кнопка для скачивания документа */}
-      <button onClick={handleDownload}>Скачать документ</button>
+      <button className="download-button" onClick={handleDownload}>
+        Скачать документ
+      </button>
     </div>
   );
 };
