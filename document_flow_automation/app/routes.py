@@ -2,7 +2,7 @@ import logging
 from flask import Blueprint, request, jsonify, send_file
 from sqlalchemy.sql.expression import func
 from app.database import db
-from app.models import DocumentType, Document, Section, SectionContent, SectionLink
+from app.models import ProjectMetadata, DocumentType, Document, Section, SectionContent, SectionLink
 from app.utils.generate_document import generate_docx
 from app.utils.generate_from_existing import generate_document_from_existing
 import os
@@ -29,6 +29,51 @@ def create_document():
     db.session.commit()
 
     return jsonify({"id": new_doc.id, "name": new_doc.name}), 201
+
+@api.route('/project_metadata', methods=['POST'])
+def create_project_metadata():
+    data = request.json
+    metadata = ProjectMetadata(
+        document_id=data['document_id'],
+        software_name=data['software_name'],
+        customer=data['customer'],
+        developer=data['developer'],
+        deadline=data['deadline']
+    )
+    db.session.add(metadata)
+    db.session.commit()
+    return jsonify({"message": "Metadata created", "id": metadata.id}), 201
+
+
+@api.route('/project_metadata/<int:document_id>', methods=['GET'])
+def get_project_metadata(document_id):
+    metadata = ProjectMetadata.query.filter_by(document_id=document_id).first()
+    if not metadata:
+        return jsonify({"error": "Metadata not found"}), 404
+
+    return jsonify({
+        "document_id": metadata.document_id,
+        "software_name": metadata.software_name,
+        "customer": metadata.customer,
+        "developer": metadata.developer,
+        "deadline": metadata.deadline
+    })
+
+
+@api.route('/project_metadata/<int:document_id>', methods=['PUT'])
+def update_project_metadata(document_id):
+    metadata = ProjectMetadata.query.filter_by(document_id=document_id).first()
+    if not metadata:
+        return jsonify({"error": "Metadata not found"}), 404
+
+    data = request.json
+    metadata.software_name = data.get('software_name', metadata.software_name)
+    metadata.customer = data.get('customer', metadata.customer)
+    metadata.developer = data.get('developer', metadata.developer)
+    metadata.deadline = data.get('deadline', metadata.deadline)
+
+    db.session.commit()
+    return jsonify({"message": "Metadata updated"})
 
 @api.route('/documents/<int:document_id>/relations', methods=['GET'])
 def get_document_relations(document_id):

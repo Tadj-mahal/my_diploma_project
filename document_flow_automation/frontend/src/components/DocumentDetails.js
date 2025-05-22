@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import api from "../api";
-import "./DocumentDetails.css"; // Подключаем стили
+import "./DocumentDetails.css";
 
 const DocumentDetails = () => {
   const { id } = useParams();
@@ -9,6 +9,17 @@ const DocumentDetails = () => {
   const [newDocumentName, setNewDocumentName] = useState("");
   const [documentTypes, setDocumentTypes] = useState([]);
   const [selectedDocumentType, setSelectedDocumentType] = useState("");
+  const [showMetadataModal, setShowMetadataModal] = useState(false);
+  const [metadata, setMetadata] = useState({
+    developer: "",
+    customer: "",
+    responsible_person: "",
+    organization: "",
+    approver: "",
+    project_code: "",
+    standard: "",
+  });
+
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -65,9 +76,42 @@ const DocumentDetails = () => {
       .catch((error) => console.error("Ошибка при скачивании документа", error));
   };
 
+  const fetchOrCreateMetadata = async () => {
+    try {
+      const response = await api.get(`/project_metadata/${id}`);
+      setMetadata(response.data);
+    } catch {
+      const response = await api.post(`/project_metadata`, {
+        document_id: id,
+        developer: "",
+        customer: "",
+        responsible_person: "",
+        organization: "",
+        approver: "",
+        project_code: "",
+        standard: "",
+      });
+      setMetadata(response.data);
+    }
+    setShowMetadataModal(true);
+  };
+
+  const saveMetadata = async () => {
+    try {
+      await api.put(`/project_metadata/${id}`, metadata);
+      alert("Метаданные успешно сохранены");
+      setShowMetadataModal(false);
+    } catch (error) {
+      console.error("Ошибка при сохранении метаданных", error);
+      alert("Ошибка сохранения");
+    }
+  };
+
   return (
     <div className="details-container">
       <h1>Разделы документа</h1>
+
+      <button onClick={fetchOrCreateMetadata}>Показать метаданные проекта</button>
 
       <div className="create-section">
         <h3>Создать новый документ на основе текущего:</h3>
@@ -115,6 +159,30 @@ const DocumentDetails = () => {
       <button className="download-button" onClick={handleDownload}>
         Скачать документ
       </button>
+
+      {showMetadataModal && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <h2>Метаданные проекта</h2>
+            {Object.entries(metadata).map(([key, value]) => (
+              key !== "document_id" && (
+                <input
+                  key={key}
+                  type="text"
+                  placeholder={key}
+                  value={value}
+                  onChange={(e) => setMetadata({ ...metadata, [key]: e.target.value })}
+                  className="metadata-input"
+                />
+              )
+            ))}
+            <div className="modal-buttons">
+              <button onClick={saveMetadata}>Сохранить</button>
+              <button onClick={() => setShowMetadataModal(false)}>Закрыть</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
