@@ -18,6 +18,9 @@ const DocumentList = () => {
   const [developer, setDeveloper] = useState("");
   const [deadline, setDeadline] = useState("");
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const documentsPerPage = 6;
+
   useEffect(() => {
     fetchDocuments();
     api.get("/document_types")
@@ -78,18 +81,43 @@ const DocumentList = () => {
     }).catch(err => console.error("Ошибка при пропуске метаданных", err));
   };
 
+  const handleDeleteDocument = (id) => {
+    if (window.confirm("Вы уверены, что хотите удалить документ?")) {
+      api.delete(`/documents/${id}`)
+        .then(() => fetchDocuments())
+        .catch((err) => console.error("Ошибка при удалении документа", err));
+    }
+  };
+
+  const indexOfLastDoc = currentPage * documentsPerPage;
+  const indexOfFirstDoc = indexOfLastDoc - documentsPerPage;
+  const currentDocs = documents.slice(indexOfFirstDoc, indexOfLastDoc);
+  const totalPages = Math.ceil(documents.length / documentsPerPage);
+
   return (
     <div className="document-list-container">
       <h1>Список документов</h1>
       <button className="create-button" onClick={() => setShowModal(true)}>Создать документ</button>
 
       <div className="document-cards">
-        {documents.map((doc) => (
+        {currentDocs.map((doc) => (
           <div key={doc.id} className="document-card">
             <h3>{doc.name}</h3>
             <p>Тип документа: {doc.document_type}</p>
             <Link to={`/document/${doc.id}`} className="view-button">Перейти</Link>
+            <button className="delete-button" onClick={() => handleDeleteDocument(doc.id)}>Удалить</button>
           </div>
+        ))}
+      </div>
+
+      <div className="pagination">
+        {[...Array(totalPages)].map((_, i) => (
+          <button
+            key={i + 1}
+            className={`page-button ${currentPage === i + 1 ? 'active' : ''}`}
+            onClick={() => setCurrentPage(i + 1)}>
+            {i + 1}
+          </button>
         ))}
       </div>
 

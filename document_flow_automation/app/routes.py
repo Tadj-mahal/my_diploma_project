@@ -132,6 +132,30 @@ def create_document_type():
     db.session.commit()
     return jsonify({"id": new_type.id, "name": new_type.name}), 201
 
+@api.route('/documents/<int:document_id>', methods=['DELETE'])
+def delete_document(document_id):
+    """Удаление документа, его разделов и метаданных"""
+    document = Document.query.get(document_id)
+    if not document:
+        return jsonify({'error': 'Документ не найден'}), 404
+
+    # Удаляем метаданные, если есть
+    metadata = ProjectMetadata.query.filter_by(document_id=document_id).first()
+    if metadata:
+        db.session.delete(metadata)
+
+    # Удаляем все связанные SectionContent
+    section_contents = SectionContent.query.filter_by(document=document_id).all()
+    for sc in section_contents:
+        db.session.delete(sc)
+
+    # Удаляем сам документ
+    db.session.delete(document)
+
+    db.session.commit()
+
+    return jsonify({'message': 'Документ и связанные с ним данные успешно удалены'}), 200
+
 @api.route('/sections', methods=['GET'])
 def get_sections():
     """Возврат всех разделов"""
@@ -222,39 +246,34 @@ def create_section(document_id):
 def update_section_content(section_id):
     data = request.json
     new_content = data.get("content")
-    
-    if not new_content:
-        return jsonify({"error": "Content не может быть пустым"}), 400
+    document_id = data.get("document_id")
 
-    # Логируем полученные данные
-    print(f"Received content for section {section_id}: {new_content}")
+    if new_content is None or document_id is None:
+        return jsonify({"error": "Нужно передать content и document_id"}), 400
 
     try:
-        # Ищем соответствующий раздел в базе данных
-        section_content = SectionContent.query.filter_by(section=section_id).first()
-        
+        section_content = SectionContent.query.filter_by(
+            section=section_id,
+            document=document_id
+        ).first()
+
         if not section_content:
             return jsonify({"error": "Раздел не найден"}), 404
-        
-        # Обновляем контент раздела
+
+        print(f"Старое: {section_content.content}")
+        print(f"Новое: {new_content}")
+
         section_content.content = new_content
-        
-        # Логируем перед сохранением в базу данных
-        print(f"Updating content for section {section_id} to: {section_content.content}")
-        
-        db.session.commit()  # Сохраняем изменения в базе данных
-        
-        # Проверка успешного сохранения
-        if section_content.content != new_content:
-            return jsonify({"error": "Не удалось обновить контент"}), 500
-        
+        db.session.flush()
+        db.session.commit()
+
+        print("Изменения сохранены")
         return jsonify({"message": "Контент успешно обновлен"}), 200
+
     except Exception as e:
-        # Логируем ошибку
-        print(f"Error updating content for section {section_id}: {str(e)}")
+        print(f"Ошибка при обновлении: {str(e)}")
+        db.session.rollback()
         return jsonify({"error": str(e)}), 500
-
-
 
 @api.route('/sections/content', methods=['POST'])
 def create_section_content():

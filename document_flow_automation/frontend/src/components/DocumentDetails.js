@@ -57,7 +57,10 @@ const DocumentDetails = () => {
   };
 
   const saveContentChanges = (sectionId, content) => {
-    api.put(`/section_content/${sectionId}`, { content })
+    api.put(`/section_content/${sectionId}`, {
+        content,
+        document_id: id
+      })
       .then(() => console.log("Контент успешно обновлен"))
       .catch((error) => console.error("Ошибка при обновлении контента", error));
   };

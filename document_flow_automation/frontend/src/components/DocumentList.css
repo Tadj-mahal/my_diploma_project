@@ -33,16 +33,6 @@
   margin-top: 0;
 }
 
-.view-button {
-  display: inline-block;
-  margin-top: 0.5rem;
-  padding: 0.4rem 0.8rem;
-  background-color: #004080;
-  color: #fff;
-  border-radius: 4px;
-  text-decoration: none;
-}
-
 /* Модальное окно */
 .modal-overlay {
   position: fixed;
@@ -107,6 +97,66 @@
   background-color: #b24b4b;
 }
 
+.view-button,
+.delete-button {
+  display: inline-block;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.9rem;
+  text-align: center;
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.view-button {
+  background-color: #004080;
+  color: #fff;
+  margin-right: 0.5rem;
+}
+
 .view-button:hover {
   background-color: #0066cc;
+}
+
+.delete-button {
+  background-color: #cc0000;
+  color: #fff;
+  border: none;
+}
+
+.delete-button:hover {
+  background-color: #a30000;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: 2rem;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.page-button {
+  width: 40px;
+  height: 40px;
+  background-color: #e6f0ff;
+  border: 1px solid #007acc;
+  color: #007acc;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 1rem;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-button:hover {
+  background-color: #007acc;
+  color: white;
+}
+
+.page-button.active {
+  background-color: #004080;
+  color: white;
+  border: none;
 }
